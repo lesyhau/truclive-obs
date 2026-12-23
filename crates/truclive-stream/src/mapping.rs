@@ -32,7 +32,12 @@ unsafe impl Sync for Mapping {}
 impl Mapping {
     /// Opens an existing mapping for reading and writing (the reader writes `reader_ns`).
     pub fn open(name: &str) -> Result<Mapping, OpenError> {
-        let wname = sys::wide(name);
+        Self::open_wide(&sys::wide(name))
+    }
+
+    /// [`open`](Self::open) with the name already NUL-terminated UTF-16, so retrying allocates nothing.
+    pub fn open_wide(wname: &[u16]) -> Result<Mapping, OpenError> {
+        assert_eq!(wname.last(), Some(&0), "name not NUL-terminated");
         // SAFETY: wname is NUL-terminated and outlives the call.
         let handle = unsafe { sys::OpenFileMappingW(sys::FILE_MAP_READ | sys::FILE_MAP_WRITE, 0, wname.as_ptr()) };
         if handle.is_null() {

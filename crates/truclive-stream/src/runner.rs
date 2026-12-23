@@ -1,5 +1,6 @@
 //! The reader thread: opens the mapping (retrying every second while it is absent), polls it every few
-//! milliseconds, hands the frames to a [`Sink`] and writes `reader_ns`. Allocates only when it starts.
+//! milliseconds, hands the frames to a [`Sink`] and writes `reader_ns`. Allocates only when it starts (and in
+//! whatever the sink's `log` does).
 
 use core::fmt;
 use std::io;
@@ -185,6 +186,7 @@ fn run_loop(config: &Config, sink: &mut dyn Sink, stop: &Event) {
     unsafe { sys::SetThreadPriority(sys::GetCurrentThread(), sys::THREAD_PRIORITY_HIGHEST) };
     let timer = Timer::new();
     let mut buf = vec![0f32; CHUNK_FRAMES * MAX_CHANNELS as usize];
+    let wname = sys::wide(&config.name);
     let mut reader = Reader::new();
     let mut probe = WinProcessProbe::new();
     let mut mapping: Option<Mapping> = None;
@@ -192,7 +194,7 @@ fn run_loop(config: &Config, sink: &mut dyn Sink, stop: &Event) {
 
     while !stop.is_set() {
         if mapping.is_none() {
-            match Mapping::open(&config.name) {
+            match Mapping::open_wide(&wname) {
                 Ok(m) => {
                     sink.log(Level::Info, format_args!("found the Truc Live stream ({})", config.name));
                     reader.desync();

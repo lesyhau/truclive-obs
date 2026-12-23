@@ -50,6 +50,17 @@ second while it does not exist), reads it every 5 ms, and hands OBS each new fra
 Trúc Live says it is on air, so OBS keeps it in sync with everything else. It writes a heartbeat into the ring
 so Trúc Live can show that OBS is receiving. Trúc Live and the plugin share nothing else: no code, no library.
 
+Where PROTOCOL.md leaves room, the reader does this:
+
+- It reads `rate`, `channels`, `capacity`, `writer_pid` and `writer_state` inside the seqlock too, and starts
+  again from the newest frames when any of the first four changes, or `written` goes back, even without a new
+  epoch.
+- It outputs nothing while `writer_pid` is 0, and lets go of the mapping when that process has exited.
+- After copying frames it checks `written` again and drops the copy if the writer could have reached those
+  slots meanwhile (more than `capacity - rate/10` frames ahead), then starts again.
+- OBS uses a source's timestamps only within 2 seconds of the present (`MAX_TS_VAR` in libobs); further off, it
+  plays the audio as it arrives. A stream delay must stay under that.
+
 ## Building
 
 You need the Rust toolchain (stable, `x86_64-pc-windows-msvc`) and the Visual Studio Build Tools (for the MSVC
