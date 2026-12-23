@@ -4,18 +4,18 @@ version = 3
 
 [[package]]
 name = "obs-harness"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "truclive-stream",
 ]
 
 [[package]]
 name = "truclive-obs"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "truclive-stream",
 ]
 
 [[package]]
 name = "truclive-stream"
-version = "0.1.0"
+version = "0.0.1"

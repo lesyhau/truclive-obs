@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/truclive-stream", "crates/truclive-obs", "tools/obs-harness"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 license = "GPL-2.0-or-later"
 authors = ["Le Sy Hau <le.sy.hau@outlook.com>"]
