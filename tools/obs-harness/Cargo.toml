@@ -1,0 +1,12 @@
+[package]
+name = "obs-harness"
+description = "Loads the built plugin into libobs (no OBS window) and checks it end to end"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+truclive-stream = { path = "../../crates/truclive-stream" }

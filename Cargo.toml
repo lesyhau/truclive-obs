@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/truclive-stream"]
+members = ["crates/truclive-stream", "crates/truclive-obs", "tools/obs-harness"]
 
 [workspace.package]
 version = "0.1.0"
