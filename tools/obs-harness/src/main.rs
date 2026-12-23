@@ -4,6 +4,12 @@
 //!
 //!   set PATH=C:\Program Files\obs-studio\bin\64bit;%PATH%
 //!   target\release\obs-harness.exe dist\truclive-obs\truclive-obs.dll
+//!   target\release\obs-harness.exe dist
+//!
+//! Given the DLL, it opens that file as a module. Given a folder holding plugin folders (dist, laid out like
+//! C:\ProgramData\obs-studio\plugins), it finds the plugin as OBS Studio 33's frontend does: the current
+//! layout (<name>\<name>.dll) first, then the legacy one (<name>\bin\64bit\<name>.dll), and checks that
+//! the current one was loaded.
 //!
 //! It uses Truc Live's real mapping name, as the plugin does: it refuses to run (exit code 2) while that
 //! mapping exists, so never while Truc Live streams to OBS. It touches no OBS settings or folders: libobs runs
@@ -35,6 +41,23 @@ struct audio_data {
     timestamp: u64,
 }
 
+#[repr(C)]
+struct obs_runtime_module_info {
+    binary: *const c_char,
+    data: *const c_char,
+    type_: u32,
+    name: *const c_char,
+}
+
+#[repr(C)]
+struct obs_module_failure_info {
+    failed_modules: *mut *mut c_char,
+    count: usize,
+}
+
+const OBS_MODULE_TYPE_PLUGIN: u32 = 2;
+const OBS_MODULE_TYPE_LEGACY_PLUGIN: u32 = 3;
+
 type CaptureFn = unsafe extern "C" fn(param: *mut c_void, source: *mut c_void, audio: *const audio_data, muted: bool);
 
 #[link(name = "obs", kind = "raw-dylib")]
@@ -45,6 +68,11 @@ extern "C" {
     fn obs_reset_audio(oai: *const obs_audio_info) -> bool;
     fn obs_open_module(module: *mut *mut c_void, path: *const c_char, data_path: *const c_char) -> i32;
     fn obs_init_module(module: *mut c_void) -> bool;
+    fn obs_load_plugins(info: *mut obs_runtime_module_info, error: *mut obs_module_failure_info);
+    fn obs_module_failure_info_free(mfi: *mut obs_module_failure_info);
+    fn obs_get_module(name: *const c_char) -> *mut c_void;
+    fn obs_get_module_binary_path(module: *mut c_void) -> *const c_char;
+    fn obs_is_legacy_module(module: *mut c_void) -> bool;
     fn obs_source_get_display_name(id: *const c_char) -> *const c_char;
     fn obs_get_source_output_flags(id: *const c_char) -> u32;
     fn obs_source_get_icon_type(id: *const c_char) -> u32;
@@ -88,12 +116,13 @@ fn fail(msg: String) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let Some(dll) = std::env::args().nth(1) else {
-        eprintln!("usage: obs-harness <path to truclive-obs.dll>");
+    let Some(target) = std::env::args().nth(1) else {
+        eprintln!("usage: obs-harness <path to truclive-obs.dll | folder of plugin folders>");
         return ExitCode::from(64);
     };
-    let dll = std::fs::canonicalize(&dll).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/"));
-    let Ok(dll) = dll else { return fail("plugin DLL not found".into()) };
+    let target = std::fs::canonicalize(&target).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/"));
+    let Ok(target) = target else { return fail("plugin DLL or folder not found".into()) };
+    let discover = std::path::Path::new(&target).is_dir();
 
     // The stream mapping must not exist yet: then nothing else (Truc Live) is using the name.
     let (mapping, existed) = match Mapping::create(MAPPING_NAME, mapping_size(DEFAULT_CAPACITY, 2).unwrap()) {
@@ -109,7 +138,7 @@ fn main() -> ExitCode {
     let _ = std::fs::create_dir_all(&scratch);
     let config = CString::new(scratch.join("config").to_string_lossy().replace('\\', "/")).unwrap();
     let data = CString::new(scratch.join("data").to_string_lossy().replace('\\', "/")).unwrap();
-    let dll_c = CString::new(dll.clone()).unwrap();
+    let target_c = CString::new(target.clone()).unwrap();
     let id = c"truclive_audio";
 
     unsafe {
@@ -121,13 +150,39 @@ fn main() -> ExitCode {
             return fail("obs_reset_audio failed".into());
         }
 
-        let mut module = std::ptr::null_mut();
-        let code = obs_open_module(&mut module, dll_c.as_ptr(), data.as_ptr());
-        if code != 0 {
-            return fail(format!("obs_open_module returned {code}"));
-        }
-        if !obs_init_module(module) {
-            return fail("obs_init_module (obs_module_load) failed".into());
+        if discover {
+            // OBS Studio 33's order (frontend/plugin-manager/PluginModuleLoader_Windows.cpp).
+            for (binary, kind) in [("%module%", OBS_MODULE_TYPE_PLUGIN), ("%module%/bin/64bit", OBS_MODULE_TYPE_LEGACY_PLUGIN)] {
+                let binary = CString::new(format!("{target}/{binary}")).unwrap();
+                let data = CString::new(format!("{target}/%module%/data")).unwrap();
+                let mut info = obs_runtime_module_info { binary: binary.as_ptr(), data: data.as_ptr(), type_: kind, name: std::ptr::null() };
+                let mut failure = obs_module_failure_info { failed_modules: std::ptr::null_mut(), count: 0 };
+                obs_load_plugins(&mut info, &mut failure);
+                let failed = failure.count;
+                obs_module_failure_info_free(&mut failure);
+                if failed != 0 {
+                    return fail(format!("{failed} modules failed to load from {target}"));
+                }
+            }
+            let module = obs_get_module(c"truclive-obs".as_ptr());
+            if module.is_null() {
+                return fail(format!("no truclive-obs module found in {target}"));
+            }
+            let path = CStr::from_ptr(obs_get_module_binary_path(module)).to_string_lossy().into_owned();
+            let legacy = obs_is_legacy_module(module);
+            println!("discovered {path} (legacy location: {legacy})");
+            if legacy || path.contains("/bin/64bit/") {
+                return fail("OBS 33 loaded the legacy copy, not the current one".into());
+            }
+        } else {
+            let mut module = std::ptr::null_mut();
+            let code = obs_open_module(&mut module, target_c.as_ptr(), data.as_ptr());
+            if code != 0 {
+                return fail(format!("obs_open_module returned {code}"));
+            }
+            if !obs_init_module(module) {
+                return fail("obs_init_module (obs_module_load) failed".into());
+            }
         }
 
         let name = obs_source_get_display_name(id.as_ptr());
