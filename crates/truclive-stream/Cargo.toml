@@ -1,0 +1,12 @@
+[package]
+name = "truclive-stream"
+description = "Reader of the Truc Live stream shared-memory protocol (PROTOCOL.md), independent of OBS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
