@@ -73,9 +73,11 @@ Two tools check the plugin against OBS itself:
 
 - `tools/obs-harness` loads the built DLL into libobs (OBS Studio's own `obs.dll`, without its window), creates
   the source, writes known frames into the ring and checks that they come out of the source in order and on
-  time. Run it with OBS Studio's `bin\64bit` folder on `PATH`:
-  `target\release\obs-harness.exe dist\truclive-obs\truclive-obs.dll`. It uses the real ring name and refuses
-  to run while Trúc Live is streaming to OBS.
+  time. Run it with OBS Studio's `bin\64bit` folder on `PATH`, given the DLL
+  (`target\release\obs-harness.exe dist\truclive-obs\truclive-obs.dll`) or a folder of plugin folders
+  (`target\release\obs-harness.exe dist`), which it searches as OBS Studio 33 searches
+  `C:\ProgramData\obs-studio\plugins`. It uses the real ring name and refuses to run while Trúc Live is
+  streaming to OBS.
 - `tools/layout-check.c` prints the struct layouts of OBS Studio's headers, to compare with the ones the plugin
   declares (instructions in the file).
 
